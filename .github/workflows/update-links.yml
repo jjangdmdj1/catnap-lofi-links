@@ -1,0 +1,125 @@
+name: Auto-update Catnap Lofi Links
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/update-links.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check YouTube RSS and update index.html
+        run: |
+          python3 - &lt;&lt; 'EOF'
+          import html
+          import re
+          import urllib.request
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          CHANNEL_ID = "UCSngy3IEhvpoLrv656FCs3g"
+          RSS_URL = f"https://www.youtube.com/feeds/videos.xml?channel_id={CHANNEL_ID}"
+          INDEX_PATH = Path("index.html")
+
+          content = INDEX_PATH.read_text(encoding="utf-8")
+
+          existing_ids = set(
+              re.findall(r'https://(?:youtu\.be/|www\.youtube\.com/watch\?v=)([A-Za-z0-9_-]{11})', content)
+          )
+          ep_nums = [int(n) for n in re.findall(r'\bEP\.(\d+)\b', content)]
+          max_ep = max(ep_nums) if ep_nums else 0
+
+          req = urllib.request.Request(RSS_URL, headers={"User-Agent": "Mozilla/5.0"})
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              xml_data = resp.read()
+
+          ns = {
+              "atom": "http://www.w3.org/2005/Atom",
+              "yt": "http://www.youtube.com/xml/schemas/2015",
+          }
+          root = ET.fromstring(xml_data)
+
+          new_entries = []
+          for entry in root.findall("atom:entry", ns):
+              vid_el = entry.find("yt:videoId", ns)
+              title_el = entry.find("atom:title", ns)
+              pub_el = entry.find("atom:published", ns)
+              link_el = entry.find("atom:link[@rel='alternate']", ns)
+              if vid_el is None or title_el is None or link_el is None:
+                  continue
+              vid = (vid_el.text or "").strip()
+              title = (title_el.text or "").strip()
+              href = (link_el.attrib.get("href") or "").strip()
+              pub = (pub_el.text or "").strip() if pub_el is not None else ""
+
+              if "/watch?v=" not in href:
+                  continue
+              if "#shorts" in title.lower():
+                  continue
+              if pub and pub &lt; "2026-12-14":
+                  continue
+              if vid in existing_ids:
+                  continue
+
+              new_entries.append((pub, vid, title))
+
+          if not new_entries:
+              print("No new long-form videos found.")
+              raise SystemExit(0)
+
+          new_entries.sort(key=lambda x: x[0])
+
+          for _, vid, title in new_entries:
+              max_ep += 1
+              low = title.lower()
+              if "8 hour" in low or "8시간" in low:
+                  dur = "8 HOURS"
+              elif "3 hour" in low or "3시간" in low:
+                  dur = "3 HOURS"
+              elif "30 min" in low or "30분" in low:
+                  dur = "30 MIN"
+              else:
+                  dur = "FULL MIX"
+
+              content = re.sub(r'(&lt;div class="tag"&gt;)NEW · ', r'\1', content)
+
+              safe_title = html.escape(title)
+              block = (
+                  f'    &lt;a class="item" href="https://youtu.be/{vid}" target="_blank" rel="noopener"&gt;\n'
+                  f'      &lt;img src="https://i.ytimg.com/vi/{vid}/hqdefault.jpg" alt=""&gt;\n'
+                  f'      &lt;div class="info"&gt;&lt;div class="tag"&gt;NEW · EP.{max_ep} · {dur}&lt;/div&gt;&lt;div class="title"&gt;{safe_title}&lt;/div&gt;&lt;/div&gt;\n'
+                  f'    &lt;/a&gt;\n'
+              )
+              content = content.replace('&lt;div class="list"&gt;\n', '&lt;div class="list"&gt;\n' + block, 1)
+
+              content = re.sub(
+                  r'(&lt;img class="avatar" src=")https://i\.ytimg\.com/vi/[A-Za-z0-9_-]{11}/hqdefault\.jpg(")',
+                  rf'\1https://i.ytimg.com/vi/{vid}/hqdefault.jpg\2',
+                  content,
+                  count=1,
+              )
+              print(f"Added EP.{max_ep}: {vid} - {title}")
+
+          INDEX_PATH.write_text(content, encoding="utf-8")
+          EOF
+
+      - name: Commit and push if changed
+        run: |
+          if git diff --quiet index.html; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -m "Auto-update Catnap Lofi links from YouTube RSS"
+          git push
