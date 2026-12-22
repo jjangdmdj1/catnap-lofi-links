@@ -1,4 +1,3 @@
-
 name: Auto-update Catnap Lofi Links
 
 on:
@@ -77,6 +76,7 @@ jobs:
               print("No new long-form videos found.")
               raise SystemExit(0)
 
+          # Process oldest-to-newest so the newest ends up at the very top
           new_entries.sort(key=lambda x: x[0])
 
           for _, vid, title in new_entries:
@@ -91,19 +91,21 @@ jobs:
               else:
                   dur = "FULL MIX"
 
-              content = re.sub(r'()NEW · ', r'\1', content)
+              # Remove NEW · prefix from previous items
+              content = re.sub(r'(\x3cdiv class="tag"\x3e)NEW · ', r'\1', content)
 
               safe_title = html.escape(title)
               block = (
-                  f'    \n'
-                  f'      \n'
-                  f'      NEW · EP.{max_ep} · {dur}{safe_title}\n'
-                  f'    \n'
+                  f'    \x3ca class="item" href="https://youtu.be/{vid}" target="_blank" rel="noopener"\x3e\n'
+                  f'      \x3cimg src="https://i.ytimg.com/vi/{vid}/hqdefault.jpg" alt=""\x3e\n'
+                  f'      \x3cdiv class="info"\x3e\x3cdiv class="tag"\x3eNEW · EP.{max_ep} · {dur}\x3c/div\x3e\x3cdiv class="title"\x3e{safe_title}\x3c/div\x3e\x3c/div\x3e\n'
+                  f'    \x3c/a\x3e\n'
               )
-              content = content.replace('\n', '\n' + block, 1)
+              content = content.replace('\x3cdiv class="list"\x3e\n', '\x3cdiv class="list"\x3e\n' + block, 1)
 
+              # Update avatar to the newest video's thumbnail
               content = re.sub(
-                  r'(<img class="avatar" src=")https://i\.ytimg\.com/vi/[A-Za-z0-9_-]{11}/hqdefault\.jpg(")',
+                  r'(\x3cimg class="avatar" src=")https://i\.ytimg\.com/vi/[A-Za-z0-9_-]{11}/hqdefault\.jpg(")',
                   rf'\1https://i.ytimg.com/vi/{vid}/hqdefault.jpg\2',
                   content,
                   count=1,
