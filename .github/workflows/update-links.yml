@@ -1,3 +1,4 @@
+
 name: Auto-update Catnap Lofi Links
 
 on:
@@ -19,7 +20,7 @@ jobs:
 
       - name: Check YouTube RSS and update index.html
         run: |
-          python3 - &lt;&lt; 'EOF'
+          python3 - << 'EOF'
           import html
           import re
           import urllib.request
@@ -65,7 +66,7 @@ jobs:
                   continue
               if "#shorts" in title.lower():
                   continue
-              if pub and pub &lt; "2026-12-14":
+              if pub and pub < "2026-12-14":
                   continue
               if vid in existing_ids:
                   continue
@@ -90,19 +91,19 @@ jobs:
               else:
                   dur = "FULL MIX"
 
-              content = re.sub(r'(&lt;div class="tag"&gt;)NEW · ', r'\1', content)
+              content = re.sub(r'()NEW · ', r'\1', content)
 
               safe_title = html.escape(title)
               block = (
-                  f'    &lt;a class="item" href="https://youtu.be/{vid}" target="_blank" rel="noopener"&gt;\n'
-                  f'      &lt;img src="https://i.ytimg.com/vi/{vid}/hqdefault.jpg" alt=""&gt;\n'
-                  f'      &lt;div class="info"&gt;&lt;div class="tag"&gt;NEW · EP.{max_ep} · {dur}&lt;/div&gt;&lt;div class="title"&gt;{safe_title}&lt;/div&gt;&lt;/div&gt;\n'
-                  f'    &lt;/a&gt;\n'
+                  f'    \n'
+                  f'      \n'
+                  f'      NEW · EP.{max_ep} · {dur}{safe_title}\n'
+                  f'    \n'
               )
-              content = content.replace('&lt;div class="list"&gt;\n', '&lt;div class="list"&gt;\n' + block, 1)
+              content = content.replace('\n', '\n' + block, 1)
 
               content = re.sub(
-                  r'(&lt;img class="avatar" src=")https://i\.ytimg\.com/vi/[A-Za-z0-9_-]{11}/hqdefault\.jpg(")',
+                  r'(<img class="avatar" src=")https://i\.ytimg\.com/vi/[A-Za-z0-9_-]{11}/hqdefault\.jpg(")',
                   rf'\1https://i.ytimg.com/vi/{vid}/hqdefault.jpg\2',
                   content,
                   count=1,
