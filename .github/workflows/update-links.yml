@@ -22,6 +22,7 @@ jobs:
           python3 - << 'EOF'
           import html
           import re
+          import time
           import urllib.request
           import xml.etree.ElementTree as ET
           from pathlib import Path
@@ -38,9 +39,20 @@ jobs:
           ep_nums = [int(n) for n in re.findall(r'\bEP\.(\d+)\b', content)]
           max_ep = max(ep_nums) if ep_nums else 0
 
-          req = urllib.request.Request(RSS_URL, headers={"User-Agent": "Mozilla/5.0"})
-          with urllib.request.urlopen(req, timeout=20) as resp:
-              xml_data = resp.read()
+          # YouTube RSS sometimes answers 503 briefly; retry a few times.
+          xml_data = None
+          last_err = None
+          for attempt in range(4):
+              try:
+                  req = urllib.request.Request(RSS_URL, headers={"User-Agent": "Mozilla/5.0"})
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      xml_data = resp.read()
+                  break
+              except Exception as e:
+                  last_err = e
+                  time.sleep(15)
+          if xml_data is None:
+              raise last_err
 
           ns = {
               "atom": "http://www.w3.org/2005/Atom",
@@ -48,6 +60,7 @@ jobs:
           }
           root = ET.fromstring(xml_data)
 
+          rss_titles = {}
           new_entries = []
           for entry in root.findall("atom:entry", ns):
               vid_el = entry.find("yt:videoId", ns)
@@ -65,6 +78,9 @@ jobs:
                   continue
               if "#shorts" in title.lower():
                   continue
+
+              rss_titles[vid] = title
+
               if pub and pub < "2026-12-14":
                   continue
               if vid in existing_ids:
@@ -72,10 +88,24 @@ jobs:
 
               new_entries.append((pub, vid, title))
 
-          if not new_entries:
-              print("No new long-form videos found.")
-              raise SystemExit(0)
+          # 1) Refresh titles of episodes already on the page (in case a YouTube title was edited)
+          refreshed = 0
+          for vid, title in rss_titles.items():
+              if vid not in existing_ids:
+                  continue
+              safe_title = html.escape(title, quote=False)
+              pat = re.compile(
+                  r'(href="https://(?:youtu\.be/|www\.youtube\.com/watch\?v=)' + re.escape(vid)
+                  + r'"[^\x3e]*\x3e.*?\x3cdiv class="title"\x3e)(.*?)(\x3c/div\x3e)',
+                  re.S,
+              )
+              new_content, n = pat.subn(lambda m: m.group(1) + safe_title + m.group(3), content, count=1)
+              if n and new_content != content:
+                  content = new_content
+                  refreshed += 1
+                  print(f"Updated title: {vid} - {title}")
 
+          # 2) Add new long-form videos not on the page yet
           # Process oldest-to-newest so the newest ends up at the very top
           new_entries.sort(key=lambda x: x[0])
 
@@ -111,6 +141,10 @@ jobs:
                   count=1,
               )
               print(f"Added EP.{max_ep}: {vid} - {title}")
+
+          if refreshed == 0 and not new_entries:
+              print("No changes.")
+              raise SystemExit(0)
 
           INDEX_PATH.write_text(content, encoding="utf-8")
           EOF
